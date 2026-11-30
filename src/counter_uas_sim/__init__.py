@@ -10,7 +10,9 @@ from .engagement import (
 from .guidance import (
     InterceptResult,
     InterceptorSpec,
+    apn_acceleration,
     pn_acceleration,
+    predictive_acceleration,
     pure_pursuit_acceleration,
     run_intercept,
 )
@@ -23,7 +25,7 @@ from .targets import (
 )
 from .tracking import KalmanTracker
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 __all__ = [
     "ConstantVelocityTarget",
@@ -38,6 +40,8 @@ __all__ = [
     "InterceptorSpec",
     "InterceptResult",
     "pn_acceleration",
+    "apn_acceleration",
+    "predictive_acceleration",
     "pure_pursuit_acceleration",
     "run_intercept",
     "Scenario",

@@ -14,12 +14,27 @@ almost no acceleration on a collision course (the line-of-sight rate is
 near zero), which is exactly why real interceptors are boosted to speed
 before the guidance law takes over.
 
-Two guidance laws are provided so they can be compared honestly:
+Four guidance laws are provided so they can be compared honestly:
 
 - **Proportional navigation (PN)**: commands acceleration proportional
   to the line-of-sight rotation rate, a = N * Vc * LOS_rate, applied
   perpendicular to the line of sight. PN flies a near-straight
   collision course, which is why real systems use it.
+- **Augmented proportional navigation (APN)**: PN plus a feed-forward
+  of the target's lateral acceleration, a = N * Vc * LOS_rate +
+  (N / 2) * a_target_perp, after Zarchan. Against a target that holds
+  a steady turn, the feed-forward cancels the steady LOS rotation the
+  turn would otherwise force PN to chase, so the interceptor stops
+  lagging the maneuver. The target acceleration is taken from the
+  ground-truth model, the same documented simplification as PN's use
+  of ground-truth velocity: it stands in for an onboard seeker with
+  a target-acceleration estimate.
+- **Predictive intercept**: estimates the time to go from the closing
+  speed, extrapolates the target to that intercept point (including
+  its acceleration), and steers the velocity vector at the predicted
+  point instead of at the target's current position. It is the
+  simplest form of intercept-point guidance, and it needs no
+  line-of-sight rate at all.
 - **Pure pursuit**: continuously steers the velocity vector at the
   target's current position. Simple, and visibly worse on crossing
   targets: it curves in behind the target and wastes energy. It is the
@@ -84,6 +99,72 @@ def pn_acceleration(int_pos, int_vel, tgt_pos, tgt_vel,
     return _clamp_accel(accel_mag * perpendicular, spec)
 
 
+def apn_acceleration(int_pos, int_vel, tgt_pos, tgt_vel, tgt_accel,
+                     spec: InterceptorSpec) -> np.ndarray:
+    """Augmented proportional navigation acceleration command.
+
+    PN plus a feed-forward of the target acceleration perpendicular
+    to the line of sight: a = N * Vc * LOS_rate + (N / 2) * a_t_perp.
+    With no target acceleration the second term is zero and this is
+    exactly PN. The (N / 2) factor is Zarchan's: it cancels the
+    steady line-of-sight rotation a constant target lateral
+    acceleration would otherwise impose, so the interceptor does not
+    have to keep re-learning the turn.
+    """
+    r = np.asarray(tgt_pos, dtype=float) - np.asarray(int_pos, dtype=float)
+    distance = float(np.linalg.norm(r))
+    if distance < 1e-9:
+        return np.zeros(2)
+    r_hat = r / distance
+    v_rel = np.asarray(tgt_vel, dtype=float) - np.asarray(int_vel, dtype=float)
+    closing_speed = -float(r_hat @ v_rel)
+    los_rate = float(r[0] * v_rel[1] - r[1] * v_rel[0]) / (distance * distance)
+    perpendicular = np.array([-r_hat[1], r_hat[0]])
+    pn_term = spec.navigation_constant * closing_speed * los_rate
+    target_lateral = float(np.asarray(tgt_accel, dtype=float) @ perpendicular)
+    apn_term = 0.5 * spec.navigation_constant * target_lateral
+    return _clamp_accel((pn_term + apn_term) * perpendicular, spec)
+
+
+def predictive_acceleration(int_pos, int_vel, tgt_pos, tgt_vel, tgt_accel,
+                            spec: InterceptorSpec,
+                            time_constant_s: float = 1.0) -> np.ndarray:
+    """Predictive intercept: steer at the extrapolated intercept point.
+
+    The time to go is estimated as range over closing speed, the
+    target is extrapolated to that time (including its acceleration),
+    and the interceptor steers its velocity vector at the predicted
+    point at maximum speed, with a first-order lag of
+    ``time_constant_s``. When the closing speed is near zero or
+    negative there is no meaningful time to go, so the horizon falls
+    back to range over the interceptor's own maximum speed, which
+    keeps the law steering at a point ahead of the target rather
+    than at its current position.
+    """
+    r = np.asarray(tgt_pos, dtype=float) - np.asarray(int_pos, dtype=float)
+    distance = float(np.linalg.norm(r))
+    if distance < 1e-9:
+        return np.zeros(2)
+    r_hat = r / distance
+    v_rel = np.asarray(tgt_vel, dtype=float) - np.asarray(int_vel, dtype=float)
+    closing_speed = -float(r_hat @ v_rel)
+    if closing_speed > 1.0:
+        time_to_go = distance / closing_speed
+    else:
+        time_to_go = distance / max(spec.max_speed_mps, 1.0)
+    time_to_go = min(max(time_to_go, 0.0), 60.0)
+    predicted = (np.asarray(tgt_pos, dtype=float)
+                 + np.asarray(tgt_vel, dtype=float) * time_to_go
+                 + 0.5 * np.asarray(tgt_accel, dtype=float) * time_to_go ** 2)
+    to_predicted = predicted - np.asarray(int_pos, dtype=float)
+    predicted_distance = float(np.linalg.norm(to_predicted))
+    if predicted_distance < 1e-9:
+        return np.zeros(2)
+    desired_vel = spec.max_speed_mps * (to_predicted / predicted_distance)
+    accel = (desired_vel - np.asarray(int_vel, dtype=float)) / time_constant_s
+    return _clamp_accel(accel, spec)
+
+
 def pure_pursuit_acceleration(int_pos, int_vel, tgt_pos,
                               spec: InterceptorSpec) -> np.ndarray:
     """Pure pursuit: steer the velocity vector at the target."""
@@ -131,6 +212,12 @@ def run_intercept(target, launch_position, t_start: float,
     pos = np.asarray(launch_position, dtype=float).copy()
     protected = np.asarray(protected_point, dtype=float)
     t = float(t_start)
+    accel_fn = getattr(target, "acceleration_at", None)
+
+    def target_accel(time: float) -> np.ndarray:
+        if accel_fn is None:
+            return np.zeros(2)
+        return np.asarray(accel_fn(time), dtype=float)
     initial_target = target.position_at(t)
     to_target = initial_target - pos
     distance0 = float(np.linalg.norm(to_target))
@@ -159,6 +246,12 @@ def run_intercept(target, launch_position, t_start: float,
                                    max_speed, "energy_exhausted")
         if guidance == "pn":
             accel = pn_acceleration(pos, vel, tgt_pos, tgt_vel, spec)
+        elif guidance == "apn":
+            accel = apn_acceleration(pos, vel, tgt_pos, tgt_vel,
+                                     target_accel(t), spec)
+        elif guidance == "predictive":
+            accel = predictive_acceleration(pos, vel, tgt_pos, tgt_vel,
+                                            target_accel(t), spec)
         elif guidance == "pure_pursuit":
             accel = pure_pursuit_acceleration(pos, vel, tgt_pos, spec)
         else:

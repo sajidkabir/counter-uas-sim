@@ -33,6 +33,9 @@ class ConstantVelocityTarget:
     def velocity_at(self, t: float) -> np.ndarray:
         return self.velocity.copy()
 
+    def acceleration_at(self, t: float) -> np.ndarray:
+        return np.zeros(2)
+
 
 class ManeuveringTarget:
     """Constant-speed flight with a constant turn rate.
@@ -55,6 +58,16 @@ class ManeuveringTarget:
     def velocity_at(self, t: float) -> np.ndarray:
         heading = self.heading0 + self.turn_rate * t
         return self.speed * np.array([np.cos(heading), np.sin(heading)])
+
+    def acceleration_at(self, t: float) -> np.ndarray:
+        """Centripetal acceleration: turn rate cross velocity.
+
+        The speed is constant, so the acceleration is purely normal
+        to the velocity, magnitude speed * |turn rate|, pointing
+        toward the centre of the turn.
+        """
+        velocity = self.velocity_at(t)
+        return self.turn_rate * np.array([-velocity[1], velocity[0]])
 
     def position_at(self, t: float) -> np.ndarray:
         if abs(self.turn_rate) < 1e-12:
@@ -88,3 +101,6 @@ class DivingTarget:
 
     def velocity_at(self, t: float) -> np.ndarray:
         return self.velocity + self.acceleration * t
+
+    def acceleration_at(self, t: float) -> np.ndarray:
+        return self.acceleration.copy()

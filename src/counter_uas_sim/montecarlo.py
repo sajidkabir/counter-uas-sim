@@ -71,6 +71,15 @@ class MonteCarloResult:
     missile_unit_usd: float
     low_cost_per_success_usd: float
     missile_per_success_usd: float
+    # Split by target type, so a guidance comparison can say whether
+    # a law wins on straight-line intruders, maneuvering ones, or
+    # both. The two splits always add up to the totals above.
+    straight_runs: int = 0
+    straight_launches: int = 0
+    straight_intercepts: int = 0
+    maneuvering_runs: int = 0
+    maneuvering_launches: int = 0
+    maneuvering_intercepts: int = 0
 
 
 def run_monte_carlo(runs: int = 200, seed: int = 42,
@@ -86,18 +95,33 @@ def run_monte_carlo(runs: int = 200, seed: int = 42,
     launches = 0
     intercepts = 0
     miss_distances: list[float] = []
+    straight_runs = straight_launches = straight_intercepts = 0
+    maneuvering_runs = maneuvering_launches = maneuvering_intercepts = 0
 
     for _ in range(runs):
         run_seed = int(master.integers(0, 2 ** 31 - 1))
         scenario = random_scenario(master, run_seed)
         scenario.guidance = guidance
         scenario.interceptor.endurance_s = endurance_s
+        maneuvering = isinstance(scenario.target, ManeuveringTarget)
+        if maneuvering:
+            maneuvering_runs += 1
+        else:
+            straight_runs += 1
         result = run_engagement(scenario)
         if result.launch_time_s is not None:
             launches += 1
             miss_distances.append(result.miss_distance_m)
+            if maneuvering:
+                maneuvering_launches += 1
+            else:
+                straight_launches += 1
         if result.intercepted:
             intercepts += 1
+            if maneuvering:
+                maneuvering_intercepts += 1
+            else:
+                straight_intercepts += 1
 
     probability = intercepts / runs if runs else 0.0
     mean_miss = float(np.mean(miss_distances)) if miss_distances else float("inf")
@@ -118,4 +142,10 @@ def run_monte_carlo(runs: int = 200, seed: int = 42,
         missile_unit_usd=MISSILE_UNIT_USD,
         low_cost_per_success_usd=low_cost_per_success,
         missile_per_success_usd=missile_per_success,
+        straight_runs=straight_runs,
+        straight_launches=straight_launches,
+        straight_intercepts=straight_intercepts,
+        maneuvering_runs=maneuvering_runs,
+        maneuvering_launches=maneuvering_launches,
+        maneuvering_intercepts=maneuvering_intercepts,
     )

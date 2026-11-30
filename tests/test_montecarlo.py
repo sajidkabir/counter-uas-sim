@@ -18,3 +18,21 @@ def test_monte_carlo_statistics_are_sane():
     assert result.low_cost_per_success_usd >= result.low_cost_unit_usd
     # The missile estimate is two orders of magnitude above the concept.
     assert result.missile_per_success_usd > 50.0 * result.low_cost_per_success_usd
+
+
+def test_monte_carlo_target_type_split_adds_up():
+    result = run_monte_carlo(runs=12, seed=123)
+    assert result.straight_runs + result.maneuvering_runs == result.runs
+    assert (result.straight_launches + result.maneuvering_launches
+            == result.launches)
+    assert (result.straight_intercepts + result.maneuvering_intercepts
+            == result.intercepts)
+    assert result.maneuvering_runs > 0
+    assert result.straight_intercepts <= result.straight_launches
+    assert result.maneuvering_intercepts <= result.maneuvering_launches
+
+
+def test_monte_carlo_split_is_reproducible():
+    first = run_monte_carlo(runs=12, seed=123, guidance="predictive")
+    second = run_monte_carlo(runs=12, seed=123, guidance="predictive")
+    assert first == second

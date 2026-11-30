@@ -45,6 +45,12 @@ def _cmd_montecarlo(args) -> int:
     print(f"  Intercept probability:   {result.intercept_probability:.3f}")
     print(f"  Mean miss distance:      {result.mean_miss_distance_m:.1f} m")
     print()
+    print("  By target type (launches / intercepts):")
+    print(f"    Straight-line:           {result.straight_launches} / "
+          f"{result.straight_intercepts} of {result.straight_runs} runs")
+    print(f"    Maneuvering:             {result.maneuvering_launches} / "
+          f"{result.maneuvering_intercepts} of {result.maneuvering_runs} runs")
+    print()
     print("  Cost per successful intercept (reported estimates):")
     print(f"    Low-cost interceptor (USD {result.low_cost_unit_usd:,.0f} per unit):"
           f"  USD {result.low_cost_per_success_usd:,.0f}")
@@ -61,7 +67,9 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     run_parser = sub.add_parser("run", help="Run one demo engagement")
-    run_parser.add_argument("--guidance", choices=["pn", "pure_pursuit"],
+    run_parser.add_argument("--guidance",
+                            choices=["pn", "apn", "predictive",
+                                     "pure_pursuit"],
                             default="pn")
     run_parser.add_argument("--endurance", type=float, default=60.0,
                             help="interceptor energy budget in seconds of "
@@ -73,7 +81,9 @@ def main(argv=None) -> int:
                                help="Run a seeded Monte Carlo analysis")
     mc_parser.add_argument("--runs", type=int, default=200)
     mc_parser.add_argument("--seed", type=int, default=42)
-    mc_parser.add_argument("--guidance", choices=["pn", "pure_pursuit"],
+    mc_parser.add_argument("--guidance",
+                           choices=["pn", "apn", "predictive",
+                                    "pure_pursuit"],
                            default="pn")
     mc_parser.add_argument("--endurance", type=float, default=60.0,
                            help="interceptor energy budget in seconds of "
