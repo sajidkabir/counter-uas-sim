@@ -1,4 +1,5 @@
 # counter-uas-sim
+> Try it in your browser: [sajidkabir.com/counter-uas-sim](https://sajidkabir.com/counter-uas-sim) · Install: `pip install counter-uas-sim`
 
 [![CI](https://github.com/sajidkabir/counter-uas-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/sajidkabir/counter-uas-sim/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
